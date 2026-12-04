@@ -41,7 +41,7 @@ Obsidian's table editor rewrites a whole table the moment one cell is edited, ev
 ## Installing it
 
 ```sh
-npx --yes 'github:companygraph/meta-model#semver:*'
+npx --yes @companygraph/meta-model@latest
 ```
 
 The plugin is not in Obsidian's community directory, so the meta-model's tooling installs it: its menu's Obsidian plugin entry, or `obsidian <vault>` without the menu, puts this plugin's newest release into `.obsidian/plugins/companygraph/` in the vault and switches it on in `.obsidian/community-plugins.json`, keeping the plugins already on there. Run again, it updates the plugin and leaves its settings as they are. The first time Obsidian opens the vault it asks whether its author is trusted. A vault once browsed in restricted mode lists no community plugin until Settings → Community plugins → Turn on community plugins, a switch Obsidian keeps outside the vault, where no command reaches it; the tooling says so after every install. Copying `main.js`, `manifest.json` and `styles.css` from a release by hand does the same. Completion is written for Source mode, which the command `Toggle Live Preview/Source mode` reaches. An instance that is a git repository keeps `.obsidian/` in its `.gitignore`.

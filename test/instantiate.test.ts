@@ -543,7 +543,7 @@ test("what a move reports counts moved files once: neither as written nor as rem
 
 test("a refusal is followed by the force hint only where it mentions --force", async () => {
   assert.equal(forceHint("meta/core/CONVENTIONS.md was edited in the vault; --force takes it", "0.87.0"),
-    "From a terminal, npx github:companygraph/meta-model#v0.87.0 upgrade --force overwrites them.");
+    "From a terminal, npx @companygraph/meta-model@0.87.0 upgrade --force overwrites them.");
   const both = await vaultWithRoles();
   both.folders.add("model/seats");
   both.files.set("model/seats/owner.md", SEAT_PAGE);
