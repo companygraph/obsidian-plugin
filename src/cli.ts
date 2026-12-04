@@ -15,7 +15,7 @@ export interface Profile {
 }
 
 // The release this build bundles, so the command line and the plugin agree on the core.
-export const cliCommand = (version: string) => `npx --yes github:companygraph/meta-model#v${version}`;
+export const cliCommand = (version: string) => `npx --yes @companygraph/meta-model@${version}`;
 
 const quoted = (text: string) => `'${text.replace(/'/g, "'\\''")}'`;
 

@@ -281,7 +281,7 @@ export function doneSaid(plan: { from?: string; to?: string; writes: Map<string,
 // The hint after a refusal. Only a refusal that mentions --force is one that --force changes; the
 // seat refusals (pages in both folders, both keys on one page) are the owner's to settle by hand.
 export function forceHint(refused: string, version: string): string | null {
-  return refused.includes("--force") ? `From a terminal, npx github:companygraph/meta-model#v${version} upgrade --force overwrites them.` : null;
+  return refused.includes("--force") ? `From a terminal, npx @companygraph/meta-model@${version} upgrade --force overwrites them.` : null;
 }
 
 // What a carry-out had done when it stopped, and what the owner may do about it. The writes come

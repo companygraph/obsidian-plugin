@@ -39,7 +39,7 @@ describe("the command line in a terminal", { skip }, () => {
       return { cwd: state.cwd, args: state.profile?.args ?? [], active: app.workspace.getActiveViewOfType?.(leaf.view.constructor) === leaf.view };
     });
     assert.equal(opened.cwd, vault);
-    assert.match(opened.args.at(-1) ?? "", /^npx --yes github:companygraph\/meta-model#v\d+\.\d+\.\d+; exec /);
+    assert.match(opened.args.at(-1) ?? "", /^npx --yes @companygraph\/meta-model@\d+\.\d+\.\d+; exec /);
     assert.ok(opened.active, "the terminal is the tab in front");
     // Terminal says so in the pane where it cannot start a profile; a shell that started says nothing of the kind.
     const said = await ui.evaluate(() => (app.workspace.getLeavesOfType("terminal:terminal")[0]?.view.containerEl.innerText ?? "") as string);
