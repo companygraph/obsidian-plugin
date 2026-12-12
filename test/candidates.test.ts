@@ -268,3 +268,62 @@ test("a pack note is completed from its pack schema, and an owned type's names s
   assert.deepEqual(namesIn(named, from, "model", typesOf(PACKED)).get("aggregate"), ["Lookup"]);
   assert.deepEqual(namesIn(named, from, "model").get("aggregate"), ["Billing Run", "Lookup"]);
 });
+
+// Meta-model 0.100.0: the flow pack's step is completed from its schema, within its own flow. The
+// names a note may use are those `namesIn` gives it, as the editor hands them to `candidatesFor`.
+const FLOW = "example/model/flows/build-a-change";
+const WRITE = `${FLOW}/steps/write-the-change.md`;
+const SENDER = `${FLOW}/steps/change-handed-to-release.md`;
+const step = vocabulary.get("step")!;
+const flowNames = (from: string) => namesIn(every, from, EXAMPLE.model, typesOf(EXAMPLE));
+const stepCell = (from: string, section: string, column: string, row?: Record<string, string>, typed = "") =>
+  labels(candidatesFor({ kind: "cell", section, column, typed, start: 0, row }, step, flowNames(from), [], every));
+const stepValue = (field: string, typed = "") =>
+  labels(candidatesFor({ kind: "value", field, typed, start: 0, item: false, glued: false }, step, flowNames(WRITE), []));
+
+test("Leads to offers the steps of the step's own flow and none of another flow's", () => {
+  assert.deepEqual(stepCell(WRITE, "Leads to", "Step"), [
+    "Change handed to release",
+    "Fix the findings",
+    "Read the draft page",
+    "Review the change",
+    "Run the suite",
+    "Specification approved",
+    "Write the change",
+    "Write the draft page",
+  ]);
+  assert.ok(!stepCell(WRITE, "Leads to", "Step").includes("Release requested"));
+  assert.deepEqual(stepCell(WRITE, "Leads to", "Step", undefined, "run"), ["Run the suite"]);
+  // From a step of another flow the same cell offers that flow's steps.
+  assert.ok(stepCell("example/model/flows/publish-a-release/steps/release-requested.md", "Leads to", "Step").includes("Publish the page"));
+  assert.ok(!stepCell("example/model/flows/publish-a-release/steps/release-requested.md", "Leads to", "Step").includes("Run the suite"));
+});
+
+test("Data offers the data objects of the step's own flow, and Access its two values", () => {
+  assert.deepEqual(stepCell(WRITE, "Data", "Data object"), ["Draft page", "Review findings", "Reviewed change", "Specification"]);
+  assert.deepEqual(stepCell(WRITE, "Data", "Access"), ["reads", "writes"]);
+});
+
+test("a Sends row offers step and flow as its Type, the flows as its Owner and the steps the row names as its Entity", () => {
+  assert.deepEqual(stepCell(SENDER, "Sends", "Type"), ["step", "flow"]);
+  assert.deepEqual(stepCell(SENDER, "Sends", "Owner", { Type: "step" }), ["Build a change", "Credit a charge", "Publish a release"]);
+  assert.deepEqual(stepCell(SENDER, "Sends", "Entity", { Type: "step", Owner: "Publish a release" }), [
+    "Change released",
+    "Merge and tag the release",
+    "Publish the page",
+    "Release requested",
+    "Watch the release",
+  ]);
+  // A flow is no one's, so the Entity of a `flow` row names every flow and its Owner cell waits for nothing.
+  assert.deepEqual(stepCell(SENDER, "Sends", "Entity", { Type: "flow", Owner: "" }), ["Build a change", "Credit a charge", "Publish a release"]);
+  assert.deepEqual(stepCell(SENDER, "Sends", "Owner", { Type: "flow" }), []);
+  assert.deepEqual(stepCell(SENDER, "Sends", "Entity", { Type: "step", Owner: "" }), [], "an owned type waits for its owner");
+});
+
+test("a step's kind offers the step kinds, calls the flows and split its value", () => {
+  assert.deepEqual(stepValue("kind"), ["Automated step", "End", "Message received", "Message sent", "Start", "Task"]);
+  assert.deepEqual(stepValue("calls"), ["Build a change", "Credit a charge", "Publish a release"]);
+  assert.deepEqual(stepValue("split"), ["parallel"]);
+  assert.deepEqual(stepValue("join"), ["parallel"]);
+  assert.deepEqual(stepValue("kind", "mess"), ["Message received", "Message sent"]);
+});

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { schemasOf } from "../src/model.ts";
+import { schemasOf, typeOf, typesOf } from "../src/model.ts";
 import { vocabularyOf } from "../src/vocabulary.ts";
 import { ownerTypesOf } from "@companygraph/meta-model/instance";
 import { example, EXAMPLE, packed, PACKED } from "./helpers.ts";
@@ -106,4 +106,21 @@ test("a system page's fields are read from the landscape pack's schema", () => {
   assert.ok(system, "the landscape pack's system is in the vocabulary");
   assert.deepEqual(system.fields.find((f) => f.name === "kind")!.offer, { kind: "names", target: "system-kind" });
   assert.ok(system.fields.some((f) => f.name === "serves" && f.list));
+});
+
+// Meta-model 0.100.0: the flow pack's four types are read like core's, and the flow owns its steps and data objects.
+test("the flow pack's types are in the vocabulary, and its steps and data objects belong to their flow", () => {
+  for (const type of ["flow", "step", "flow-data-object", "step-kind"]) assert.ok(vocabulary.has(type), type);
+  const entries = typesOf(EXAMPLE);
+  const entry = (type: string) => entries.find((t) => t.type === type)!;
+  for (const type of ["flow", "step", "flow-data-object", "step-kind"]) assert.equal(entry(type).unit, "flow", type);
+  assert.equal(entry("step").owner, "flow");
+  assert.equal(entry("flow-data-object").owner, "flow");
+  assert.equal(entry("flow").owner, undefined);
+  assert.equal(entry("step-kind").owner, undefined);
+  assert.equal(typeOf("example/model/flows/build-a-change/steps/run-the-suite.md", EXAMPLE), "step");
+  assert.equal(typeOf("example/model/flows/build-a-change/flow-data-objects/draft-page.md", EXAMPLE), "flow-data-object");
+  assert.equal(typeOf("example/model/flows/build-a-change/build-a-change.md", EXAMPLE), "flow");
+  // A vault that takes no flow pack has none of them.
+  assert.ok(!vocabularyOf(schemasOf(packed(), PACKED)).has("step"));
 });

@@ -139,13 +139,17 @@ test("an instance that takes no pack is read as before", () => {
   assert.deepEqual([...schemasOf(reference(), REFERENCE).keys()].filter((k) => k.includes("/")), []);
 });
 
-// Meta-model 0.86.0, 0.89.0 and 0.94.0: the example takes the organization, landscape and requirements packs, and its
+// Meta-model 0.86.0, 0.89.0, 0.94.0 and 0.100.0: the example takes the organization, landscape, requirements and flow packs, and its
 // groups, jobs, group kinds, systems, use cases and requirements are read against the packs' schemas beside core's;
 // since 0.95.0 its requirement and its use case each name a realization level of the pack's.
-test("the example takes the organization, landscape and requirements packs, and its pages are read against the packs' schemas", () => {
+test("the example takes the organization, landscape, requirements and flow packs, and its pages are read against the packs' schemas", () => {
   assert.deepEqual(buildModel(whole(example()), EXAMPLE).failures, []);
   assert.deepEqual([...schemasOf(example(), EXAMPLE).keys()].filter((k) => k.includes("/")).sort(),
     [
+      "flow/flow-data-object-schema.md",
+      "flow/flow-schema.md",
+      "flow/step-kind-schema.md",
+      "flow/step-schema.md",
       "landscape/data-object-schema.md",
       "landscape/environment-schema.md",
       "landscape/service-schema.md",

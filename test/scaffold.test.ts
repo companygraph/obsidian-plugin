@@ -246,3 +246,50 @@ test("New entity offers a pack's types where they sit: a context anywhere, its o
   // A vault that takes no pack is offered none of them.
   assert.ok(!targetsFor("model", null, () => false).some((t) => t.type === "bounded-context"));
 });
+
+// Meta-model 0.100.0: the flow pack's steps and data objects are offered inside a flow's folder, from the schema's own paths.
+test("New entity offers a step and a flow data object inside a flow, writes them where the schema says, and offers neither outside one", () => {
+  const types = typesOf(EXAMPLE);
+  const inside = byType(targetsFor("example/model", "example/model/flows/build-a-change/steps/run-the-suite.md", none, types));
+  assert.equal(inside.get("step")!.where, "example/model/flows/build-a-change/steps/");
+  assert.equal(inside.get("step")!.pathFor("Check the diff"), "example/model/flows/build-a-change/steps/check-the-diff.md");
+  assert.equal(inside.get("flow-data-object")!.where, "example/model/flows/build-a-change/flow-data-objects/");
+  assert.equal(inside.get("flow-data-object")!.pathFor("Release notes"), "example/model/flows/build-a-change/flow-data-objects/release-notes.md");
+  // The flow itself and the step kinds sit under the model, from anywhere.
+  assert.equal(inside.get("flow")!.pathFor("Review a change"), "example/model/flows/review-a-change/review-a-change.md");
+  assert.equal(inside.get("step-kind")!.pathFor("Timer"), "example/model/step-kinds/timer.md");
+  // The flow's own page is inside its folder too, and another flow's folder takes its own.
+  const onFlow = byType(targetsFor("example/model", "example/model/flows/credit-a-charge/credit-a-charge.md", none, types));
+  assert.equal(onFlow.get("step")!.pathFor("Check the diff"), "example/model/flows/credit-a-charge/steps/check-the-diff.md");
+  for (const from of ["example/model/skills/java-programming.md", "example/model/step-kinds/task.md", "example/model/flows/README.md"]) {
+    const outside = byType(targetsFor("example/model", from, none, types));
+    assert.ok(!outside.has("step") && !outside.has("flow-data-object"), from);
+    assert.ok(outside.has("flow") && outside.has("step-kind"), from);
+  }
+  // A vault that takes no flow pack is offered none of them.
+  assert.ok(!targetsFor("model", "model/flows/x/x.md", none).some((t) => t.type === "flow" || t.type === "step"));
+});
+
+test("a step and a flow data object scaffolded into the example pass the checks once a step names the data object", () => {
+  const files = whole(example());
+  const types = typesOf(EXAMPLE);
+  const inside = byType(targetsFor("example/model", "example/model/flows/build-a-change/build-a-change.md", none, types));
+  const made = scaffoldOf(vocabulary.get("flow-data-object")!, "Release notes", { source: "Local" }, files.get("example/model/identifier.md") as string);
+  const path = inside.get("flow-data-object")!.pathFor("Release notes")!;
+  files.set(path, made.text.replace(/^> $/m, "> The notes that go out with the release."));
+  // A data object belongs to the steps that name it: the page alone owes exactly that, and nothing else.
+  const owed = checkInstance(files, EXAMPLE).failures;
+  assert.equal(owed.length, 1);
+  assert.match(owed[0], /release-notes\.md: 0 step pages of its flow name it .* \(R16\)/);
+  const WRITE = "example/model/flows/build-a-change/steps/write-the-change.md";
+  files.set(WRITE, (files.get(WRITE) as string).replace("| Specification | reads |", "| Specification | reads |\n| Release notes | writes |"));
+  assert.deepEqual(checkInstance(files, EXAMPLE).failures, []);
+});
+
+test("the notice after a flow and after a step says what it owes", () => {
+  const types = typesOf(EXAMPLE);
+  const on = byType(targetsFor("example/model", "example/model/flows/build-a-change/build-a-change.md", none, types));
+  assert.equal(on.get("flow")!.owes, "A flow needs its first step and its first flow-data-object: run New entity from it next.");
+  assert.match(on.get("step")!.owes!, /^Where the flow lists what it owns/);
+  assert.equal(on.get("step-kind")!.owes, null);
+});
