@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildModel, schemasOf } from "../src/model.ts";
+import { buildModel, schemasOf, typesOf } from "../src/model.ts";
 import { vocabularyOf } from "../src/vocabulary.ts";
 import { namedOf } from "../src/scope.ts";
 import { referencesIn, resolveIn, cellAt, chOfCell } from "../src/references.ts";
@@ -255,4 +255,37 @@ test("an empty Entity cell is no reference, a blank Type cell leaves no type, an
     ["Charge explanation", "", ""],
     ["Charge explanation", "feature", "Mira Halvorsen"],
   ]);
+});
+
+// Meta-model 0.100.0: a step's Sends row names a step or a flow by the type, name and owner it states, and its
+// Leads to and Data rows name the steps and data objects of the step's own flow.
+const SENDER = "example/model/flows/build-a-change/steps/change-handed-to-release.md";
+const WRITE = "example/model/flows/build-a-change/steps/write-the-change.md";
+const step = vocabulary.get("step")!;
+const rowsIn = (path: string) => {
+  const found = files.get(path)!.split("\n");
+  return referencesIn(found, step).map((r) => [r.name, r.target, r.row?.owner, r.declared, found[r.line].slice(r.from, r.to)]);
+};
+
+test("the row step | Release requested | Publish a release resolves to that step, within the flow it names", () => {
+  assert.deepEqual(rowsIn(SENDER).filter((r) => String(r[3]).startsWith("## Sends")), [
+    ["Release requested", "step", "Publish a release", "## Sends · Entity", "Release requested"],
+    ["Publish a release", "flow", undefined, "## Sends · Owner", "Publish a release"],
+  ]);
+  const schemas = schemasOf(files, EXAMPLE);
+  const types = typesOf(EXAMPLE);
+  const within = (owner: string) => resolveIn(named, SENDER, EXAMPLE.model, "step", "Release requested", { owner, schemas }, types);
+  assert.equal(within("Publish a release"), "example/model/flows/publish-a-release/steps/release-requested.md");
+  assert.equal(within("Build a change"), null, "another flow's row");
+  assert.equal(within(""), null, "a step with no flow named");
+  assert.equal(resolveIn(named, SENDER, EXAMPLE.model, "flow", "Publish a release", { owner: "", schemas }, types), "example/model/flows/publish-a-release/publish-a-release.md");
+});
+
+test("a Leads to row and a Data row name the steps and data objects of the step's own flow", () => {
+  const rows = rowsIn(WRITE);
+  assert.ok(rows.some((r) => r[0] === "Run the suite" && r[1] === "step" && r[3] === "## Leads to · Step"));
+  assert.ok(rows.some((r) => r[0] === "Specification" && r[1] === "flow-data-object" && r[3] === "## Data · Data object"));
+  const types = typesOf(EXAMPLE);
+  assert.equal(resolveIn(named, WRITE, EXAMPLE.model, "step", "Run the suite", undefined, types), "example/model/flows/build-a-change/steps/run-the-suite.md");
+  assert.equal(resolveIn(named, WRITE, EXAMPLE.model, "step", "Publish the page", undefined, types), null, "a step of another flow");
 });

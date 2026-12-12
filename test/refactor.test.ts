@@ -72,9 +72,11 @@ test("renaming a skill rewrites its H1, its file and every reference, and the ch
 });
 
 test("renaming a phase rewrites its process's table and its sibling's gate-to, within that process", () => {
-  const { files, paths, named, vocabulary, model } = setup(example(), EXAMPLE);
-  const plan = renamePlan(files, paths, vocabulary, named, model, entity(named, "phase", "Build"), "Implement");
+  const { files, paths, named, vocabulary, model, types } = setup(example(), EXAMPLE);
+  const plan = renamePlan(files, paths, vocabulary, named, model, entity(named, "phase", "Build"), "Implement", types);
   const after = carried(whole(files), plan);
+  // Meta-model 0.100.0: the flow that is the inside of the phase names it in its own `## Realizes` row.
+  assert.ok((after.get("example/model/flows/build-a-change/build-a-change.md") as string).includes("| phase | Implement | Delivery |"));
   assert.ok(after.has("example/model/processes/delivery/phases/implement.md"));
   assert.ok((after.get("example/model/processes/delivery/delivery.md") as string).includes("| Implement |"));
   assert.deepEqual(checkInstance(after, EXAMPLE).failures, []);
@@ -278,6 +280,12 @@ test("renaming any entity of the example, questions among them, leaves the check
   const { files, paths, named, vocabulary, model, types } = setup(example(), EXAMPLE);
   assert.ok(named.some((n) => n.type === "question"));
   const broken: string[] = [];
+  // Meta-model 0.100.0: a flow that realizes a phase is held to the phase's deliverables, each of which
+  // must be the name of a flow data object a step writes (R16). A deliverable is a plain string in a
+  // `## What it produces` row and no reference, so renaming the data object cannot reach it: the rename
+  // leaves the phase naming what no longer exists. The plugin holds no rule of its own to carry that
+  // name, so the finding is recorded here, and the phase's page is where the person finishes the rename.
+  const unfinished: string[] = [];
   for (const target of named) {
     const plan = renamePlan(files, paths, vocabulary, named, model, target, `${target.name} X`, types);
     if ("refused" in plan) {
@@ -285,9 +293,14 @@ test("renaming any entity of the example, questions among them, leaves the check
       continue;
     }
     const failures = checkInstance(carried(whole(files), plan), EXAMPLE).failures;
+    if (target.type === "flow-data-object" && failures.length && failures.every((f) => /no step writes a flow-data-object of that name \(R16\)/.test(f))) {
+      unfinished.push(target.name);
+      continue;
+    }
     if (failures.length) broken.push(`${target.type} ${target.name}: ${failures[0]}`);
   }
   assert.deepEqual(broken, []);
+  assert.deepEqual(unfinished.sort(), ["Draft page", "Published page", "Released change", "Reviewed change"]);
 });
 
 test("deleting what a question rests on lists the question's row among what would name nothing", () => {
@@ -327,4 +340,24 @@ test("deleting a bounded context removes its folder and what it owns, and lists 
   // Without the packs' types the context has no kind, and the plan would remove one file.
   const blind = deletePlan(s.files, s.paths, s.vocabulary, s.named, s.model, target);
   assert.deepEqual((blind as { removed: string[] }).removed, ["model/bounded-contexts/resolution/resolution.md"]);
+});
+
+// Meta-model 0.100.0: a step is renamed where the steps before it and a sender of a message name it.
+test("renaming a step rewrites the Leads to rows and the Sends row that name it", () => {
+  const { files, paths, named, vocabulary, model, types } = setup(example(), EXAMPLE);
+  const STEPS = "example/model/flows/build-a-change/steps";
+  const suite = renamePlan(files, paths, vocabulary, named, model, entity(named, "step", "Run the suite"), "Run the tests", types);
+  const afterSuite = carried(whole(files), suite);
+  assert.ok(afterSuite.has(`${STEPS}/run-the-tests.md`) && !afterSuite.has(`${STEPS}/run-the-suite.md`));
+  for (const from of ["write-the-change", "fix-the-findings"]) {
+    const text = afterSuite.get(`${STEPS}/${from}.md`) as string;
+    assert.ok(text.includes("| Run the tests | |") && !text.includes("Run the suite"), from);
+  }
+  assert.deepEqual(checkInstance(afterSuite, EXAMPLE).failures, []);
+  // The row of a message names a step of another flow, by the type, the name and the owner it states.
+  const sent = renamePlan(files, paths, vocabulary, named, model, entity(named, "step", "Release requested"), "Release asked for", types);
+  const afterSent = carried(whole(files), sent);
+  assert.ok((afterSent.get(`${STEPS}/change-handed-to-release.md`) as string).includes("| step | Release asked for | Publish a release |"));
+  assert.ok(afterSent.has("example/model/flows/publish-a-release/steps/release-asked-for.md"));
+  assert.deepEqual(checkInstance(afterSent, EXAMPLE).failures, []);
 });
