@@ -56,7 +56,7 @@ function span(line: number, text: string, start: number, target: string, optiona
 // The cells of a table row as spans, split on every pipe. That is how the package's table reader
 // splits a row, `\|` included, and a column here has to be the column the checks read; where to
 // put a mark is the plugin's question, what the cell is called is the package's.
-function cells(text: string): { from: number; to: number }[] {
+export function cells(text: string): { from: number; to: number }[] {
   const out: { from: number; to: number }[] = [];
   let start = text.indexOf("|");
   for (let i = start + 1; start >= 0 && i < text.length; i++)

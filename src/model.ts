@@ -1,7 +1,7 @@
 // One rebuild: the checks over the whole map, then the parse. Pure.
 import { checkInstance, typeOfPath, vocabularyOf } from "@companygraph/meta-model/checks";
 import { parseInstance } from "@companygraph/meta-model/instance";
-import type { Graph } from "@companygraph/meta-model/instance";
+import type { Graph, InstanceGraph } from "@companygraph/meta-model/instance";
 import type { VocabularyEntry } from "@companygraph/meta-model/checks";
 
 export interface Layout {
@@ -57,7 +57,9 @@ export function textOf(files: Files): Map<string, string> {
 export interface Model {
   failures: string[];
   skipped: string[];
-  graph: Graph | null;
+  // The parser's own graph, as `parseInstance` returns it, so that what takes the parse whole, the
+  // package's `nameCellsOf`, takes it as it is; it is a `Graph` to everything that reads one.
+  graph: InstanceGraph | null;
   schemas: Map<string, string>;
 }
 
@@ -82,7 +84,7 @@ export function buildModel(files: Files, layout: Layout): Model {
   const prefix = layout.model + "/";
   for (const [path, text] of files)
     if (typeof text === "string" && path.startsWith(prefix) && path.endsWith(".md")) content.set(path.slice(prefix.length), text);
-  let graph: Graph | null = null;
+  let graph: InstanceGraph | null = null;
   try {
     graph = parseInstance(content, { sub: prefix, schemas });
   } catch (error) {

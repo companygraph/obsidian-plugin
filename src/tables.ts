@@ -66,7 +66,7 @@ export interface Cell { first: number; row: number; col: number }
 // The drawn table `line` is in: its first line, the row as Obsidian's table counts it, the header
 // being 0 and the separator no row, and what its columns are called, read by the package's
 // `tableOf`. Null when the line is in no table the package reads as one.
-function tableAt(lines: string[], line: number): { first: number; row: number; columns: string[] } | null {
+export function tableAt(lines: string[], line: number): { first: number; row: number; columns: string[] } | null {
   if (!(lines[line] ?? "").trimStart().startsWith("|")) return null;
   let first = line;
   while (first > 0 && lines[first - 1].trimStart().startsWith("|")) first--;

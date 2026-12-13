@@ -13,6 +13,8 @@ import { deletePlan, renamePlan } from "./refactor.ts";
 import type { Mention } from "./refactor.ts";
 import type { Named } from "./scope.ts";
 import { uuidv7 } from "@companygraph/meta-model/ids";
+import { nameCellsOf } from "@companygraph/meta-model/checks";
+import type { InstanceGraph } from "@companygraph/meta-model/instance";
 import type { EditorView } from "@codemirror/view";
 import { freshIdChange, withFreshId } from "./freshid.ts";
 import { idOf } from "./idlock.ts";
@@ -29,6 +31,7 @@ async function saveOpenNotes(app: App) {
 // The vault as it is now, and the entity as the model now reads it. The names a plan resolves
 // against are parsed from these files, not taken from the last rebuild, which may be a rename
 // behind; and the entity is found again by its file, so a name typed into its H1 since is seen.
+// The graph is kept for the cells a check holds to the entity's name, which a rename carries too.
 type Current =
   | { refused: string }
   | {
@@ -37,6 +40,7 @@ type Current =
       paths: Set<string>;
       named: Named[];
       now: Named;
+      graph: InstanceGraph;
     };
 
 async function current(plugin: CompanyGraphPlugin, target: Named): Promise<Current> {
@@ -51,7 +55,7 @@ async function current(plugin: CompanyGraphPlugin, target: Named): Promise<Curre
   if (!now) return { refused: `${target.path} is no longer an entity the model holds.` };
   // `paths` is every file the vault holds, pictures included, since a folder that holds only a
   // picture is still a folder in the vault's own eyes even though `textOf` leaves it out.
-  return { layout, files: textOf(files), paths: new Set(files.keys()), named, now };
+  return { layout, files: textOf(files), paths: new Set(files.keys()), named, now, graph };
 }
 
 // Mentions counted per file, for a plan's list.
@@ -86,7 +90,7 @@ export class RenameEntity extends Modal {
     const plan = this.contentEl.createDiv();
     new Setting(this.contentEl.createDiv())
       .setName("New name")
-      .setDesc("The H1, the file where its name derives, and every reference that resolves to it")
+      .setDesc("The H1, the file where its name derives, every reference that resolves to it and every cell a check holds to its name")
       .addText((text) => {
         text.setValue(this.name).onChange((v) => {
           this.name = v;
@@ -108,7 +112,7 @@ export class RenameEntity extends Modal {
       el.createEl("p", { text: state.refused, cls: "companygraph-notice" });
       return;
     }
-    const plan = renamePlan(state.files, state.paths, this.plugin.vocabulary, state.named, state.layout.model, state.now, this.name, typesOf(state.layout));
+    const plan = renamePlan(state.files, state.paths, this.plugin.vocabulary, state.named, state.layout.model, state.now, this.name, typesOf(state.layout), nameCellsOf(state.graph, typesOf(state.layout), state.now.id));
     if ("refused" in plan) {
       el.createEl("p", { text: plan.refused, cls: "companygraph-notice" });
       return;
@@ -124,7 +128,7 @@ export class RenameEntity extends Modal {
     try {
       const state = await current(this.plugin, this.target);
       if ("refused" in state) return void new Notice(state.refused);
-      const plan = renamePlan(state.files, state.paths, this.plugin.vocabulary, state.named, state.layout.model, state.now, this.name, typesOf(state.layout));
+      const plan = renamePlan(state.files, state.paths, this.plugin.vocabulary, state.named, state.layout.model, state.now, this.name, typesOf(state.layout), nameCellsOf(state.graph, typesOf(state.layout), state.now.id));
       if ("refused" in plan) return void new Notice(plan.refused);
       const vault = this.app.vault;
       // Every move is checked before anything is written, so a rename is refused whole rather
