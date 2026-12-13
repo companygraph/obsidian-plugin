@@ -113,7 +113,7 @@ test("every type scaffolded into the reference instance owes only what its notic
     /carries no items/,
     /has no item, and its schema requires the section/,
     /has no row, and its schema requires the section/,
-    /is missing (phases|tracks|experiences)\//,
+    /is missing (phases|tracks)\//,
     /does not list/,
     // Core 0.56.0: a question-kind gathers at least two questions, and a new one gathers none;
     // the questions, like the item, are the author's.
