@@ -436,3 +436,60 @@ test("the mentions count the cells", () => {
   assert.ok(!("refused" in same));
   assert.equal(same.mentions.length, referencesTo(files, vocabulary, named, model, feature, types).length);
 });
+
+// The section, its table, its row and its cell, read where the parser reads them, since the row
+// `nameCellsOf` gives is counted over the parser's table.
+const at = (section: string, row: number, column = "Deliverable") => ({ path: "a.md", section, column, row });
+const linesOf = (found: ReturnType<typeof cellMentions>, text: string) => found.map((m) => [m.line, text.split("\n")[m.line].slice(m.from, m.to)]);
+
+test("a cell is found under its own heading, past a ### heading, and in the section's first table only", () => {
+  const table = (row: string) => `| Deliverable | Description |\n| --- | --- |\n${row}\n`;
+  // Two headings that share their first words: each asks its own section, whichever comes first.
+  const later = `# P\n\n## What it produces later\n\n${table("| Draft page | later |")}\n## What it produces\n\n${table("| Draft page | now |")}`;
+  assert.deepEqual(linesOf(cellMentions(new Map([["a.md", later]]), [at("What it produces", 0)], "Draft page"), later), [[12, "Draft page"]]);
+  assert.deepEqual(linesOf(cellMentions(new Map([["a.md", later]]), [at("What it produces later", 0)], "Draft page"), later), [[6, "Draft page"]]);
+  const sooner = `# P\n\n## What it produces\n\n${table("| Other | now |")}\n## What it produces later\n\n${table("| Draft page | later |")}`;
+  assert.deepEqual(cellMentions(new Map([["a.md", sooner]]), [at("What it produces", 0)], "Draft page"), [], "no leak into the longer heading");
+  // A `###` heading is inside the section, not a section of its own.
+  const part = `# P\n\n## What it produces\n\n### Part\n\n${table("| Draft page | one |")}`;
+  assert.deepEqual(linesOf(cellMentions(new Map([["a.md", part]]), [at("What it produces", 0)], "Draft page"), part), [[8, "Draft page"]]);
+  // A second table under the same section is not the section's table.
+  const second = `# P\n\n## What it produces\n\n${table("| Other | one |")}\nAnd more:\n\n${table("| Draft page | two |")}`;
+  assert.deepEqual(cellMentions(new Map([["a.md", second]]), [at("What it produces", 0)], "Draft page"), []);
+});
+
+test("a section's table is its first run of pipes, with a separator row or without, as the parser reads it", () => {
+  // Two lines with no separator are a table of no rows to the parser: the valid table after it is
+  // not the section's, so its row is no mention.
+  const short = "# P\n\n## What it produces\n\n| Deliverable | Description |\n| Draft page | one |\n\n| Deliverable | Description |\n| --- | --- |\n| Draft page | two |\n";
+  assert.deepEqual(cellMentions(new Map([["a.md", short]]), [at("What it produces", 0)], "Draft page"), []);
+  // Three lines with no separator: the parser's body row 0 is the third line, whatever the second is.
+  const three = "# P\n\n## What it produces\n\n| Deliverable | Description |\n| Other | one |\n| Draft page | two |\n";
+  assert.deepEqual(linesOf(cellMentions(new Map([["a.md", three]]), [at("What it produces", 0)], "Draft page"), three), [[6, "Draft page"]]);
+});
+
+test("a row with no closing pipe and a cell in double backticks are rewritten where the package finds them", () => {
+  const open = "# P\n\n## What it produces\n\n| Description | Deliverable |\n| --- | --- |\n| one | Draft page\n";
+  assert.deepEqual(linesOf(cellMentions(new Map([["a.md", open]]), [at("What it produces", 0)], "Draft page"), open), [[6, "Draft page"]]);
+  const doubled = "# P\n\n## What it produces\n\n| Deliverable | Description |\n| --- | --- |\n| ``Draft page`` | one |\n";
+  assert.deepEqual(linesOf(cellMentions(new Map([["a.md", doubled]]), [at("What it produces", 0)], "Draft page"), doubled), [[6, "Draft page"]]);
+  // In the example, the cells the package gives are the cells the plan rewrites.
+  const rows = [
+    "| Deliverable | Description |\n| --- | --- |\n| Reviewed change | Commits on a branch, with the suite passing and every finding resolved |\n| Draft page | The customer-facing description of what changed, unpublished |\n",
+    "| Description | Deliverable |\n| --- | --- |\n| Commits on a branch, with the suite passing and every finding resolved | Reviewed change |\n| The customer-facing description of what changed, unpublished | Draft page\n",
+  ];
+  for (const [table, written, expected] of [
+    [rows[1], "The customer-facing description of what changed, unpublished | Draft page\n", /^\| The customer-facing description of what changed, unpublished \| Draft notes$/m],
+    [rows[0].replace("| Draft page |", "| ``Draft page`` |"), "| ``Draft page`` |", /^\| ``Draft notes`` \| /m],
+  ] as const) {
+    const files = edited(example(), BUILD, (t) => t.replace(rows[0], table));
+    assert.ok(files.get(BUILD)!.includes(written), "the edit took");
+    const s = setup(files, EXAMPLE);
+    const target = entity(s.named, "flow-data-object", "Draft page");
+    const cells = nameCellsOf(s.graph, s.types, target.id);
+    assert.equal(cells.filter((c) => c.path === BUILD).length, 1, "the package gives the cell");
+    const plan = renamePlan(s.files, s.paths, s.vocabulary, s.named, s.model, target, "Draft notes", s.types, cells);
+    assert.ok(!("refused" in plan));
+    assert.match(plan.texts.get(BUILD)!, expected);
+  }
+});

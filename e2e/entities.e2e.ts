@@ -123,6 +123,53 @@ describe("the entity commands", { skip }, () => {
     await waitForChecks(ui, "the checks to be clean after the rename", "none");
   });
 
+  // A model that does not parse gives no graph, and without one a rename would carry the
+  // references and miss the cells the checks hold to the name: Rename entity refuses, in the
+  // review and on Rename, and writes nothing. The command is still offered, from the names of the
+  // last rebuild that parsed.
+  test("Rename entity refuses while the model does not parse, and changes no file", async () => {
+    const { ui } = session;
+    const target = (await frontPath(ui))!;
+    await ui.waitFor("the plugin to know the entity under its new path", (at: string) =>
+      (app.plugins.plugins.companygraph.named as { path: string }[]).some((n) => n.path === at), [target]);
+    const name = await ui.evaluate((at: string) => app.plugins.plugins.companygraph.named.find((n: { path: string }) => n.path === at).name as string, [target]);
+    // The profile's row names a skill there is none of, which the parser throws on (R4).
+    const before = (await onDisk(ui, PROFILE))!;
+    const broken = before.replace(`| ${name} |`, "| E2E No Such Skill |");
+    assert.notEqual(broken, before, "the profile names the skill in a row");
+    const write = (at: string, text: string) => ui.evaluate(async (path: string, body: string) => {
+      await app.vault.modify(app.vault.getAbstractFileByPath(path), body);
+    }, [at, text]);
+    const notes = () => ui.evaluate(async () => {
+      const out: Record<string, string> = {};
+      for (const f of app.vault.getMarkdownFiles() as { path: string }[]) out[f.path] = (await app.vault.adapter.read(f.path)) as string;
+      return out;
+    });
+    await write(PROFILE, broken);
+    await waitForChecks(ui, "the checks to have read the broken profile", "some");
+    const was = await notes();
+    await openNote(ui, target);
+    await clearNotices(ui);
+    await command(ui, "rename-entity");
+    await waitForModal(ui, `Rename skill "${name}"`);
+    await intoField(ui, "New name");
+    await ui.press("a", { mod: true });
+    await ui.type(`${name} Again`);
+    const refusal = "The model does not parse now; the pane says why. Mend that first.";
+    await pressButton(ui, "Review");
+    await ui.waitFor("the review to refuse", (said: string) =>
+      (document.querySelector<HTMLElement>(".modal .modal-content")?.innerText ?? "").includes(said) || null, [refusal]);
+    await pressButton(ui, "Rename");
+    assert.equal(await waitForNotice(ui, `^${refusal.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`), refusal);
+    await ui.press("Escape");
+    await noModal(ui);
+    assert.deepEqual(await notes(), was, "no file changed");
+    // Mended, as its author would, and the skill put back in front for the test after this one.
+    await write(PROFILE, before);
+    await waitForChecks(ui, "the checks to be clean once the profile is mended", "none");
+    await openNote(ui, target);
+  });
+
   test("Delete entity says what names it, keeps it on Cancel, and on Delete leaves the pane to name what broke", async () => {
     const { ui } = session;
     const target = (await frontPath(ui))!;

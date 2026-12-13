@@ -9,8 +9,7 @@
 import { TYPES, slug, typeOfPath } from "@companygraph/meta-model/checks";
 import type { TypeEntry } from "@companygraph/meta-model/checks";
 import type { TypeVocabulary } from "./vocabulary.ts";
-import { cells as rowCells, referencesIn, resolveIn } from "./references.ts";
-import { sectionAbove, tableAt } from "./tables.ts";
+import { referencesIn, resolveIn, sectionCellAt } from "./references.ts";
 import { refusedHere, refusedName } from "./names.ts";
 import type { Named } from "./scope.ts";
 
@@ -47,28 +46,20 @@ export interface NameCell { path: string; section: string; column: string; row: 
 // The span of each cell that still carries `name`, backticks left outside the span. The cells
 // were read from the last parse and the files are read now, so a cell is taken only where it is
 // still there and still holds the name; anything else is the author's since, and left as it is.
+// A cell holds the name as the package's check compares one, with every backtick taken out.
 export function cellMentions(files: Map<string, string>, cells: NameCell[], name: string): Mention[] {
+  const bare = (text: string) => text.replace(/`/g, "").trim();
   const out: Mention[] = [];
   for (const cell of cells) {
     const lines = files.get(cell.path)?.split("\n");
-    if (!lines) continue;
-    // The section's first table: the first line that opens a table and stands under the section.
-    const first = lines.findIndex((l, i) => tableAt(lines, i)?.first === i && sectionAbove((n) => lines[n], i) === cell.section);
-    if (first === -1) continue;
-    const table = tableAt(lines, first);
-    const col = table?.columns.indexOf(cell.column) ?? -1;
-    if (!table || col === -1) continue;
-    // Below the header and its separator; a line past the table's end is no row of it.
-    const line = first + 2 + cell.row;
-    if (tableAt(lines, line)?.first !== first) continue;
-    const span = rowCells(lines[line])[col];
-    if (!span) continue;
-    const text = lines[line];
-    let { from, to } = span;
-    while (from < to && /\s/.test(text[from])) from++;
-    while (to > from && /\s/.test(text[to - 1])) to--;
-    if (to - from >= 2 && text[from] === "`" && text[to - 1] === "`") { from++; to--; }
-    if (text.slice(from, to) === name) out.push({ path: cell.path, line, from, to });
+    const at = lines ? sectionCellAt(lines, cell.section, cell.column, cell.row) : null;
+    if (!lines || !at) continue;
+    const text = lines[at.line];
+    if (bare(text.slice(at.from, at.to)) !== bare(name)) continue;
+    let { from, to } = at;
+    while (from < to && /[\s`]/.test(text[from])) from++;
+    while (to > from && /[\s`]/.test(text[to - 1])) to--;
+    out.push({ path: cell.path, line: at.line, from, to });
   }
   return out;
 }
