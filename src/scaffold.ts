@@ -10,6 +10,7 @@
 import { DATE, TYPES, slug } from "@companygraph/meta-model/checks";
 import type { TypeEntry } from "@companygraph/meta-model/checks";
 import { idFormatOf, uuidv7 } from "@companygraph/meta-model/ids";
+import type { listingsOf } from "@companygraph/meta-model/instance";
 import type { TypeVocabulary } from "./vocabulary.ts";
 import { tableStart } from "./headings.ts";
 
@@ -21,13 +22,27 @@ export interface Target {
   asks: string | null;
   // The file's path for a name and the asked value, or null when they give no valid one.
   pathFor: (name: string, asked?: string) => string | null;
-  // What the new entity still owes that the scaffold cannot write, said once it is made: an
-  // owner's first owned entity, whose folder the checks need and git keeps only with a file in
-  // it; an owned entity's row in its owner's table, whose place in the order is the author's.
+  // What the new entity still owes that the scaffold cannot write, said once it is made, as the
+  // owner's schema lists what it owns, read by the package's `listingsOf`: an owner's first
+  // entity of each type its schema requires it to list, whose folder the checks then need and
+  // git keeps only with a file in it; an owned entity's row in the section of its owner that
+  // lists it, required or not, whose place in the order is the author's. Where nothing lists it,
+  // nothing is owed.
   owes: string | null;
 }
 
-export function targetsFor(model: string, activePath: string | null, exists: (path: string) => boolean, types: TypeEntry[] = TYPES): Target[] {
+// What each owner's schema lists of what it owns, by owner type. The caller reads it from the
+// schemas, so that this module takes the package's reading and makes none of its own. It is
+// required: a caller that left it out would type-check and tell no new page what it owes.
+export type Listings = ReturnType<typeof listingsOf>;
+
+export function targetsFor(
+  model: string,
+  activePath: string | null,
+  exists: (path: string) => boolean,
+  types: TypeEntry[] = TYPES,
+  listings: Listings,
+): Target[] {
   const rel = activePath?.startsWith(`${model}/`) ? activePath.slice(model.length + 1).split("/") : [];
   const out: Target[] = [];
   for (const t of types) {
@@ -53,11 +68,12 @@ export function targetsFor(model: string, activePath: string | null, exists: (pa
       dir = `${model}/${[...prefix, rel[placeholder], ...parts.slice(placeholder + 1)].join("/")}`;
     }
     const asks = t.filename?.year ?? null;
-    const owned = types.filter((o) => o.owner === t.type).map((o) => o.type);
-    const owes = own && owned.length
-      ? `A ${t.type} needs ${owned.map((o) => `its first ${o}`).join(" and ")}: run New entity from it next.`
-      : t.owner && placeholder !== -1 && placeholder !== parts.length - 1
-        ? `Where the ${t.owner} lists what it owns, add this ${t.type} in its place.`
+    const required = (listings.get(t.type) ?? []).filter((l) => l.required).map((l) => l.owned);
+    const section = t.owner ? listings.get(t.owner)?.find((l) => l.owned === t.type)?.section : null;
+    const owes = own && required.length
+      ? `A ${t.type} needs ${required.map((o) => `its first ${o}`).join(" and ")}: run New entity from it next.`
+      : t.owner && placeholder !== -1 && placeholder !== parts.length - 1 && section
+        ? `Add this ${t.type} to the ${t.owner}'s ## ${section}, in its place.`
         : null;
     out.push({
       type: t.type,

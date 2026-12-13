@@ -6,6 +6,7 @@ import type { WorkspaceLeaf } from "obsidian";
 import type { Debouncer } from "obsidian";
 import { EditorView as EditorViewClass } from "@codemirror/view";
 import type { EditorView } from "@codemirror/view";
+import { listingsOf } from "@companygraph/meta-model/instance";
 import { guard } from "./manifest.ts";
 import { buildModel, concerns, textOf, typeOf, typesOf } from "./model.ts";
 import { namedOf } from "./scope.ts";
@@ -296,7 +297,7 @@ export default class CompanyGraphPlugin extends Plugin {
         if (!layout || this.vocabulary.size === 0) return false;
         if (checking) return true;
         const active = this.app.workspace.getActiveFile()?.path ?? null;
-        const targets = targetsFor(layout.model, active, (path) => this.app.vault.getAbstractFileByPath(path) !== null, typesOf(layout));
+        const targets = targetsFor(layout.model, active, (path) => this.app.vault.getAbstractFileByPath(path) !== null, typesOf(layout), listingsOf(this.schemas));
         new PickType(this.app, targets, this.vocabulary, this.named, layout.model, typesOf(layout)).open();
         return true;
       },

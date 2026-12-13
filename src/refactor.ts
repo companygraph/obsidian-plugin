@@ -2,12 +2,14 @@
 // is written. A reference to an entity is a span a schema declares as one that resolves to it,
 // resolved as the checks resolve, by the declared type and, for an owned type, within the owner
 // it is written in, in a field, a table cell or a `###` heading of a section its schema declares
-// grouped. A name in prose is a fact and is left as written. Pure: the vault's files, the
-// vocabulary and the parsed names in, a plan out.
+// grouped. A cell that is no reference but that a check holds to the entity's name, a phase's
+// deliverable, is renamed with it, where the package's `nameCellsOf` says one is. A name in prose
+// is a fact and is left as written. Pure: the vault's files, the vocabulary, the parsed names and
+// those cells in, a plan out.
 import { TYPES, slug, typeOfPath } from "@companygraph/meta-model/checks";
 import type { TypeEntry } from "@companygraph/meta-model/checks";
 import type { TypeVocabulary } from "./vocabulary.ts";
-import { referencesIn, resolveIn } from "./references.ts";
+import { referencesIn, resolveIn, sectionCellAt } from "./references.ts";
 import { refusedHere, refusedName } from "./names.ts";
 import type { Named } from "./scope.ts";
 
@@ -33,6 +35,34 @@ export function referencesTo(
     for (const ref of referencesIn(lines, v))
       if (ref.target === target.type && ref.name === target.name && resolveIn(named, path, model, ref.target, ref.name, ref.row, types) === target.path)
         out.push({ path, line: ref.line, from: ref.from, to: ref.to });
+  }
+  return out;
+}
+
+// A cell a check holds to an entity's name, as the package's `nameCellsOf` gives it: the file,
+// the `## ` section, the column, and the body row of the section's first table, from zero.
+export interface NameCell { path: string; section: string; column: string; row: number }
+
+// The span of each cell that still carries `name`, the spaces and backticks that open and close
+// the cell left outside it. A caller may have read the cells and the files apart, so a cell is
+// taken only where it is still there and still holds the name; anything else is left as it is.
+// A cell holds the name as the package's check compares one, with every backtick taken out. One
+// with a backtick inside the name, `Draft` page, matches that comparison but cannot be rewritten
+// without leaving a backtick unpaired, so it is left for its author, and the checks name it.
+export function cellMentions(files: Map<string, string>, cells: NameCell[], name: string): Mention[] {
+  const bare = (text: string) => text.replace(/`/g, "").trim();
+  const out: Mention[] = [];
+  for (const cell of cells) {
+    const lines = files.get(cell.path)?.split("\n");
+    const at = lines ? sectionCellAt(lines, cell.section, cell.column, cell.row) : null;
+    if (!lines || !at) continue;
+    const text = lines[at.line];
+    if (bare(text.slice(at.from, at.to)) !== bare(name)) continue;
+    let { from, to } = at;
+    while (from < to && /[\s`]/.test(text[from])) from++;
+    while (to > from && /[\s`]/.test(text[to - 1])) to--;
+    if (text.slice(from, to).includes("`")) continue;
+    out.push({ path: cell.path, line: at.line, from, to });
   }
   return out;
 }
@@ -82,6 +112,7 @@ export function renamePlan(
   target: Named,
   newName: string,
   types: TypeEntry[] = TYPES,
+  cells: NameCell[] = [],
 ): RenamePlan {
   const name = newName.trim();
   const kind = kindOf(target.type, types);
@@ -95,7 +126,14 @@ export function renamePlan(
   const at = h1Line(own.split("\n"));
   if (at === -1) return { refused: `${target.path} has no H1 to rename.` };
 
+  // The references and the cells together, one mention for one place, so that a span both name
+  // is rewritten once and counted once.
   const mentions = referencesTo(files, vocabulary, named, model, target, types);
+  const seen = new Set(mentions.map((m) => `${m.path}:${m.line}:${m.from}:${m.to}`));
+  for (const m of cellMentions(files, cells, target.name)) {
+    const key = `${m.path}:${m.line}:${m.from}:${m.to}`;
+    if (!seen.has(key)) { seen.add(key); mentions.push(m); }
+  }
   const texts = new Map<string, string>();
   const byPath = new Map<string, Mention[]>();
   for (const m of mentions) byPath.set(m.path, [...(byPath.get(m.path) ?? []), m]);

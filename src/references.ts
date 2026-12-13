@@ -64,6 +64,34 @@ function cells(text: string): { from: number; to: number }[] {
   return out;
 }
 
+// One cell of a section's table where the parser reads it, which the package says by section,
+// column and row (`nameCellsOf`) and not by line. The parser's reading is followed exactly: the
+// section is the first `## ` line of that heading below the frontmatter, up to the next; its table
+// the first run of lines that open with a pipe, with a separator row or without one; its columns
+// the cells of the run's first line, and body row `row` the line two below that, plus `row`, while
+// the run lasts. The parser takes one pipe off each end of a row before it splits, so a row with no
+// closing pipe has a last cell that runs to the end of the line. The span is the cell as written,
+// spaces included; null where the section, the table, the column, the row or the cell is not there.
+export function sectionCellAt(lines: string[], section: string, column: string, row: number): { line: number; from: number; to: number } | null {
+  const body = frontmatterEnd(lines) + 1;
+  const heading = lines.findIndex((l, i) => i >= body && l.startsWith("## ") && l.slice(3).trim() === section);
+  if (heading === -1 || row < 0) return null;
+  const piped = (i: number) => (lines[i] ?? "").trim().startsWith("|");
+  let first = heading + 1;
+  while (first < lines.length && !lines[first].startsWith("## ") && !piped(first)) first++;
+  const line = first + 2 + row;
+  for (let i = first; i <= line; i++) if (!piped(i)) return null;
+  const split = (text: string) => {
+    const out = cells(text);
+    const last = text.lastIndexOf("|");
+    if (text.slice(last + 1).trim() !== "") out.push({ from: last + 1, to: text.length });
+    return out;
+  };
+  const col = split(lines[first]).findIndex((c) => lines[first].slice(c.from, c.to).trim() === column);
+  const cell = col === -1 ? undefined : split(lines[line])[col];
+  return cell ? { line, ...cell } : null;
+}
+
 // Which cell of its row the character at `ch` stands in, the first being 0, or null where it
 // stands in none. For whoever has a reference and needs the cell on the screen it belongs to.
 export function cellAt(text: string, ch: number): number | null {
