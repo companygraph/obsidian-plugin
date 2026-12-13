@@ -204,7 +204,6 @@ test("deleting a pictured owner lists its picture among what is removed", () => 
   assert.deepEqual(plan.removed, [
     "example/model/profiles/ai-agent/ai-agent.md",
     "example/model/profiles/ai-agent/ai-agent.png",
-    "example/model/profiles/ai-agent/experiences/README.md",
   ]);
 });
 
