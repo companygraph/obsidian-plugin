@@ -1,13 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { checkInstance } from "@companygraph/meta-model/checks";
+import { listingsOf } from "@companygraph/meta-model/instance";
 import { UUIDV7 } from "@companygraph/meta-model/ids";
 import { schemasOf, typesOf } from "../src/model.ts";
 import { vocabularyOf } from "../src/vocabulary.ts";
 import { scaffoldOf, targetsFor } from "../src/scaffold.ts";
-import { example, EXAMPLE, reference, REFERENCE, whole, PACKED } from "./helpers.ts";
+import { edited, example, EXAMPLE, packed, reference, REFERENCE, whole, PACKED } from "./helpers.ts";
 
 const vocabulary = vocabularyOf(schemasOf(example(), EXAMPLE));
+// What each owner's schema lists of what it owns, read by the meta-model as New entity reads it.
+const listings = listingsOf(schemasOf(example(), EXAMPLE));
 const MODEL = "model";
 const none = () => false;
 const byType = (targets: ReturnType<typeof targetsFor>) => new Map(targets.map((t) => [t.type, t]));
@@ -89,12 +92,12 @@ test("a scaffold written into the example passes the checks as a page", () => {
 });
 
 test("what a new entity still owes is said: an owner's first owned entity, an owned one's row", () => {
-  const targets = byType(targetsFor(MODEL, "model/processes/delivery/phases/plan.md", none));
+  const targets = byType(targetsFor(MODEL, "model/processes/delivery/phases/plan.md", none, undefined, listings));
   // A process owns two collections, and the checks want a folder for each: the notice names
   // both, joined as two things owed and not as a choice between them.
   assert.match(targets.get("process")!.owes!, /its first phase and its first track/);
-  assert.match(targets.get("phase")!.owes!, /process lists/);
-  assert.match(targets.get("track")!.owes!, /process lists/);
+  assert.match(targets.get("phase")!.owes!, /process's ## Phases/);
+  assert.match(targets.get("track")!.owes!, /process's ## Tracks/);
   assert.equal(targets.get("skill")!.owes, null);
 });
 
@@ -241,8 +244,8 @@ test("New entity offers a pack's types where they sit: a context anywhere, its o
   assert.ok(!outside.includes("aggregate"));
   const inside = targetsFor("model", "model/bounded-contexts/resolution/resolution.md", () => false, types);
   assert.ok(inside.some((t) => t.type === "aggregate" && t.where === "model/bounded-contexts/resolution/aggregates/"));
-  const context = targetsFor("model", null, () => false, types).find((t) => t.type === "bounded-context")!;
-  assert.match(context.owes ?? "", /first concept-design/);
+  const context = targetsFor("model", null, () => false, types, listingsOf(schemasOf(packed(), PACKED))).find((t) => t.type === "bounded-context")!;
+  assert.equal(context.owes, null);
   // A vault that takes no pack is offered none of them.
   assert.ok(!targetsFor("model", null, () => false).some((t) => t.type === "bounded-context"));
 });
@@ -288,8 +291,80 @@ test("a step and a flow data object scaffolded into the example pass the checks 
 
 test("the notice after a flow and after a step says what it owes", () => {
   const types = typesOf(EXAMPLE);
-  const on = byType(targetsFor("example/model", "example/model/flows/build-a-change/build-a-change.md", none, types));
-  assert.equal(on.get("flow")!.owes, "A flow needs its first step and its first flow-data-object: run New entity from it next.");
-  assert.match(on.get("step")!.owes!, /^Where the flow lists what it owns/);
+  const on = byType(targetsFor("example/model", "example/model/flows/build-a-change/build-a-change.md", none, types, listings));
+  assert.equal(on.get("flow")!.owes, null);
+  assert.equal(on.get("step")!.owes, null);
   assert.equal(on.get("step-kind")!.owes, null);
+});
+
+// Meta-model 0.102.0: what a new page owes is what its owner's schema lists, as `listingsOf` reads
+// it, and not which type owns which. A flow, a profile and a bounded context own pages that no
+// required table lists, so nothing about a first owned page is owed for them.
+const EXAMPLE_MODEL = "example/model";
+const exampleTypes = typesOf(EXAMPLE);
+
+test("a new owner is told of its first owned page only where its schema requires the listing", () => {
+  const targets = byType(targetsFor(EXAMPLE_MODEL, null, none, exampleTypes, listings));
+  assert.equal(targets.get("process")!.owes, "A process needs its first phase and its first track: run New entity from it next.");
+  assert.equal(targets.get("flow")!.owes, null);
+  assert.equal(targets.get("profile")!.owes, null);
+  const context = targetsFor("model", null, none, typesOf(PACKED), listingsOf(schemasOf(packed(), PACKED))).find((t) => t.type === "bounded-context")!;
+  assert.equal(context.owes, null);
+});
+
+test("a new owned page is told the section that lists it, and nothing where its owner lists none", () => {
+  const inProcess = byType(targetsFor(EXAMPLE_MODEL, "example/model/processes/delivery/delivery.md", none, exampleTypes, listings));
+  assert.equal(inProcess.get("phase")!.owes, "Add this phase to the process's ## Phases, in its place.");
+  assert.equal(inProcess.get("track")!.owes, "Add this track to the process's ## Tracks, in its place.");
+  const inFlow = byType(targetsFor(EXAMPLE_MODEL, "example/model/flows/build-a-change/build-a-change.md", none, exampleTypes, listings));
+  assert.equal(inFlow.get("step")!.owes, null);
+  assert.equal(inFlow.get("flow-data-object")!.owes, null);
+  const inProfile = byType(targetsFor(EXAMPLE_MODEL, "example/model/profiles/ines-marchetti/ines-marchetti.md", none, exampleTypes, listings));
+  assert.equal(inProfile.get("experience")!.owes, null);
+});
+
+test("an owner that lists one owned type and not another says the one alone", () => {
+  const SCHEMA = "core/process-schema.md";
+  const active = "example/model/processes/delivery/delivery.md";
+  // `## Tracks` no longer required: the owner is told of its first phase alone, and a new track
+  // is still told the section, since a row that may be written is still its author's to write.
+  const optional = edited(example(), SCHEMA, (text) => text.replace("| `## Tracks` | Yes |", "| `## Tracks` | No |"));
+  assert.notEqual(optional.get(SCHEMA), example().get(SCHEMA), "the edit took");
+  const loose = byType(targetsFor(EXAMPLE_MODEL, active, none, exampleTypes, listingsOf(schemasOf(optional, EXAMPLE))));
+  assert.equal(loose.get("process")!.owes, "A process needs its first phase: run New entity from it next.");
+  assert.equal(loose.get("phase")!.owes, "Add this phase to the process's ## Phases, in its place.");
+  assert.equal(loose.get("track")!.owes, "Add this track to the process's ## Tracks, in its place.");
+  // The Tracks table's column no longer a ref to track: the process lists no track, so a new
+  // track owes it nothing, and the phase is still owed and still told.
+  const unlisted = edited(optional, SCHEMA, (text) => text.replace("| `Track` | Yes | ref → track |", "| `Track` | Yes | string |"));
+  assert.notEqual(unlisted.get(SCHEMA), optional.get(SCHEMA), "the edit took");
+  const bare = byType(targetsFor(EXAMPLE_MODEL, active, none, exampleTypes, listingsOf(schemasOf(unlisted, EXAMPLE))));
+  assert.equal(bare.get("process")!.owes, "A process needs its first phase: run New entity from it next.");
+  assert.equal(bare.get("phase")!.owes, "Add this phase to the process's ## Phases, in its place.");
+  assert.equal(bare.get("track")!.owes, null);
+});
+
+test("a flow made by its scaffold with no step and no data object passes the checks", () => {
+  // Scaffolded as New entity makes it, and handed what its author types: a source and a tagline.
+  const made = (type: string) => {
+    const files = example();
+    const target = byType(targetsFor(EXAMPLE_MODEL, null, (p) => files.has(p), exampleTypes, listings)).get(type)!;
+    const path = target.pathFor("Zeta Probe Thing")!;
+    const scaffold = scaffoldOf(vocabulary.get(type)!, "Zeta Probe Thing", { source: "Local" }, files.get(IDENTIFIER)!);
+    files.set(path, scaffold.text.replace(/^> $/m, "> What starts it and where it ends."));
+    const folder = path.slice(0, path.lastIndexOf("/") + 1);
+    return { folder, failures: checkInstance(whole(files), EXAMPLE).failures.filter((f) => f.includes(folder)) };
+  };
+  const flow = made("flow");
+  assert.equal(flow.folder, "example/model/flows/zeta-probe-thing/");
+  assert.deepEqual(flow.failures, []);
+  // The positive control: a process made the same way is asked for the folders its schema requires
+  // it to list, so the same reading can find what an owner's folder owes.
+  const process = made("process");
+  assert.ok(process.failures.some((f) => /is missing phases\//.test(f)), process.failures.join("\n"));
+});
+
+test("with no listings nothing is owed", () => {
+  for (const active of [null, "example/model/processes/delivery/delivery.md", "example/model/flows/build-a-change/build-a-change.md"])
+    for (const target of targetsFor(EXAMPLE_MODEL, active, none, exampleTypes)) assert.equal(target.owes, null, `${active}: ${target.type}`);
 });
