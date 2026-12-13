@@ -43,10 +43,12 @@ export function referencesTo(
 // the `## ` section, the column, and the body row of the section's first table, from zero.
 export interface NameCell { path: string; section: string; column: string; row: number }
 
-// The span of each cell that still carries `name`, backticks left outside the span. The cells
-// were read from the last parse and the files are read now, so a cell is taken only where it is
-// still there and still holds the name; anything else is the author's since, and left as it is.
-// A cell holds the name as the package's check compares one, with every backtick taken out.
+// The span of each cell that still carries `name`, the spaces and backticks that open and close
+// the cell left outside it. A caller may have read the cells and the files apart, so a cell is
+// taken only where it is still there and still holds the name; anything else is left as it is.
+// A cell holds the name as the package's check compares one, with every backtick taken out. One
+// with a backtick inside the name, `Draft` page, matches that comparison but cannot be rewritten
+// without leaving a backtick unpaired, so it is left for its author, and the checks name it.
 export function cellMentions(files: Map<string, string>, cells: NameCell[], name: string): Mention[] {
   const bare = (text: string) => text.replace(/`/g, "").trim();
   const out: Mention[] = [];
@@ -59,6 +61,7 @@ export function cellMentions(files: Map<string, string>, cells: NameCell[], name
     let { from, to } = at;
     while (from < to && /[\s`]/.test(text[from])) from++;
     while (to > from && /[\s`]/.test(text[to - 1])) to--;
+    if (text.slice(from, to).includes("`")) continue;
     out.push({ path: cell.path, line: at.line, from, to });
   }
   return out;

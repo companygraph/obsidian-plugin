@@ -32,7 +32,8 @@ export interface Target {
 }
 
 // What each owner's schema lists of what it owns, by owner type. The caller reads it from the
-// schemas, so that this module takes the package's reading and makes none of its own.
+// schemas, so that this module takes the package's reading and makes none of its own. It is
+// required: a caller that left it out would type-check and tell no new page what it owes.
 export type Listings = ReturnType<typeof listingsOf>;
 
 export function targetsFor(
@@ -40,7 +41,7 @@ export function targetsFor(
   activePath: string | null,
   exists: (path: string) => boolean,
   types: TypeEntry[] = TYPES,
-  listings: Listings = new Map(),
+  listings: Listings,
 ): Target[] {
   const rel = activePath?.startsWith(`${model}/`) ? activePath.slice(model.length + 1).split("/") : [];
   const out: Target[] = [];

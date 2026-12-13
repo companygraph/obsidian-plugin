@@ -146,27 +146,32 @@ describe("the entity commands", { skip }, () => {
       return out;
     });
     await write(PROFILE, broken);
-    await waitForChecks(ui, "the checks to have read the broken profile", "some");
-    const was = await notes();
-    await openNote(ui, target);
-    await clearNotices(ui);
-    await command(ui, "rename-entity");
-    await waitForModal(ui, `Rename skill "${name}"`);
-    await intoField(ui, "New name");
-    await ui.press("a", { mod: true });
-    await ui.type(`${name} Again`);
-    const refusal = "The model does not parse now; the pane says why. Mend that first.";
-    await pressButton(ui, "Review");
-    await ui.waitFor("the review to refuse", (said: string) =>
-      (document.querySelector<HTMLElement>(".modal .modal-content")?.innerText ?? "").includes(said) || null, [refusal]);
-    await pressButton(ui, "Rename");
-    assert.equal(await waitForNotice(ui, `^${refusal.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`), refusal);
-    await ui.press("Escape");
-    await noModal(ui);
-    assert.deepEqual(await notes(), was, "no file changed");
-    // Mended, as its author would, and the skill put back in front for the test after this one.
-    await write(PROFILE, before);
+    try {
+      await waitForChecks(ui, "the checks to have read the broken profile", "some");
+      const was = await notes();
+      await openNote(ui, target);
+      await clearNotices(ui);
+      await command(ui, "rename-entity");
+      await waitForModal(ui, `Rename skill "${name}"`);
+      await intoField(ui, "New name");
+      await ui.press("a", { mod: true });
+      await ui.type(`${name} Again`);
+      const refusal = "The model does not parse now; the pane says why. Mend that first.";
+      await pressButton(ui, "Review");
+      await ui.waitFor("the review to refuse", (said: string) =>
+        (document.querySelector<HTMLElement>(".modal .modal-content")?.innerText ?? "").includes(said) || null, [refusal]);
+      await pressButton(ui, "Rename");
+      assert.equal(await waitForNotice(ui, `^${refusal.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`), refusal);
+      await ui.press("Escape");
+      await noModal(ui);
+      assert.deepEqual(await notes(), was, "no file changed");
+    } finally {
+      // Mended, as its author would, whether or not the refusal held, so that a failure here
+      // leaves the vault as the test found it.
+      await write(PROFILE, before);
+    }
     await waitForChecks(ui, "the checks to be clean once the profile is mended", "none");
+    // The skill back in front, for the test after this one.
     await openNote(ui, target);
   });
 

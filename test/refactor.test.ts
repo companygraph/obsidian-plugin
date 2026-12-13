@@ -493,3 +493,12 @@ test("a row with no closing pipe and a cell in double backticks are rewritten wh
     assert.match(plan.texts.get(BUILD)!, expected);
   }
 });
+
+test("a cell that holds a backtick inside the name is left for its author, and only the backticks around a cell are kept", () => {
+  // The checks read `Draft` page as Draft page, but a rewrite of it would keep one backtick and
+  // lose the other, so it is no mention; a name in backticks whole keeps them.
+  const inside = "# P\n\n## What it produces\n\n| Deliverable | Description |\n| --- | --- |\n| `Draft` page | one |\n| Draft `page` | two |\n";
+  assert.deepEqual(cellMentions(new Map([["a.md", inside]]), [at("What it produces", 0), at("What it produces", 1)], "Draft page"), []);
+  const wrapped = "# P\n\n## What it produces\n\n| Deliverable | Description |\n| --- | --- |\n| ` Draft page ` | one |\n";
+  assert.deepEqual(linesOf(cellMentions(new Map([["a.md", wrapped]]), [at("What it produces", 0)], "Draft page"), wrapped), [[6, "Draft page"]]);
+});
