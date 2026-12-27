@@ -2,7 +2,9 @@
 import { checkInstance, typeOfPath, vocabularyOf } from "@companygraph/meta-model/checks";
 import { parseInstance } from "@companygraph/meta-model/instance";
 import type { Graph, InstanceGraph } from "@companygraph/meta-model/instance";
-import type { VocabularyEntry } from "@companygraph/meta-model/checks";
+import type { Finding, VocabularyEntry } from "@companygraph/meta-model/checks";
+
+export type { Finding };
 
 export interface Layout {
   core: string;   // where the vendored schemas sit, e.g. "meta/core"
@@ -56,6 +58,11 @@ export function textOf(files: Files): Map<string, string> {
 
 export interface Model {
   failures: string[];
+  // The same failures as the checks' own records: the page each is about and the pages it read.
+  findings: Finding[];
+  // What the parser threw on when the checks found nothing. It is in `failures` and is no finding,
+  // since no check raised it.
+  thrown: string | null;
   skipped: string[];
   // The parser's own graph, as `parseInstance` returns it, so that what takes the parse whole, the
   // package's `nameCellsOf`, takes it as it is; it is a `Graph` to everything that reads one.
@@ -78,21 +85,22 @@ export function schemasOf(files: Files, layout: Layout): Map<string, string> {
 }
 
 export function buildModel(files: Files, layout: Layout): Model {
-  const { failures, skipped } = checkInstance(files, layout);
+  const { failures, findings, skipped } = checkInstance(files, layout);
   const schemas = schemasOf(files, layout);
   const content = new Map<string, string>();
   const prefix = layout.model + "/";
   for (const [path, text] of files)
     if (typeof text === "string" && path.startsWith(prefix) && path.endsWith(".md")) content.set(path.slice(prefix.length), text);
   let graph: InstanceGraph | null = null;
+  let thrown: string | null = null;
   try {
     graph = parseInstance(content, { sub: prefix, schemas });
   } catch (error) {
     // The checks are the fuller report of what the parser throws on. Its message is shown only
     // when they found nothing and it threw all the same.
-    if (failures.length === 0) failures.push(error instanceof Error ? error.message : String(error));
+    if (failures.length === 0) failures.push((thrown = error instanceof Error ? error.message : String(error)));
   }
-  return { failures, skipped, graph, schemas };
+  return { failures, findings, thrown, skipped, graph, schemas };
 }
 
 // The canonical names of every type, sorted, from a graph that parsed.

@@ -167,8 +167,22 @@
   text-align: end;
 }
 
+.companygraph-words {
+  min-width: 0;
+}
+
 .companygraph-message {
   overflow-wrap: anywhere;
+}
+
+/* The other pages a failure was found from: smaller than its message, each opening its page. */
+.companygraph-related {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--size-4-2);
+  margin-top: var(--size-2-1);
+  font-size: var(--font-ui-smaller);
+  color: var(--text-faint);
 }
 
 /* The references pane and the section under a note (spec §8): both drawn by refspane.ts's

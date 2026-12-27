@@ -55,7 +55,12 @@ export function reportText(report: Report): string {
       out.push("", group.title);
       // A picture has no line to point to (R9): its own failure names the file and stops there.
       const withLine = group.path !== null && !IMAGE_FILE.test(group.path);
-      for (const found of group.entries) out.push(withLine ? `- line ${found.line + 1}: ${found.message}` : `- ${found.message}`);
+      for (const found of group.entries) {
+        out.push(withLine ? `- line ${found.line + 1}: ${found.message}` : `- ${found.message}`);
+        // The pane links every related page; as text, one the message names already is said.
+        const others = found.related.map((r) => r.path).filter((p) => !found.message.includes(p));
+        if (others.length) out.push(`  see also ${others.join(", ")}`);
+      }
     }
     const missing = noSchemaFor(report.skipped);
     if (missing) out.push("", missing);

@@ -78,7 +78,21 @@ export class Pane extends ItemView {
         const item = list.createEl("li");
         // A picture has no line to point to (R9).
         if (found.path && !IMAGE_FILE.test(found.path)) item.createSpan({ cls: "companygraph-line", text: `${found.line + 1}` });
-        item.createSpan({ cls: "companygraph-message", text: found.message });
+        const words = item.createDiv({ cls: "companygraph-words" });
+        words.createSpan({ cls: "companygraph-message", text: found.message });
+        if (found.related.length) {
+          const others = words.createDiv({ cls: "companygraph-related", text: "See also " });
+          for (const place of found.related) {
+            const link = others.createEl("a", { cls: "companygraph-related-page", text: place.path.slice(place.path.lastIndexOf("/") + 1).replace(/\.md$/, "") });
+            // Two pages of different owners may share a filename; the whole path is the tooltip.
+            link.setAttribute("aria-label", place.path);
+            link.onClickEvent((event) => {
+              // The entry around it opens the failure's own page.
+              event.stopPropagation();
+              void this.openAt(place.path, place.line, found.message);
+            });
+          }
+        }
         // Only an entry with a file opens anything, and only that one reads as something to press.
         if (found.path) {
           item.addClass("companygraph-open");
