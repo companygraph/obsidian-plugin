@@ -19,7 +19,7 @@
     "notices": "node scripts/notices.mjs"
   },
   "dependencies": {
-    "@companygraph/meta-model": "0.106.0",
+    "@companygraph/meta-model": "0.108.0",
     "markdownlint": "0.41.1"
   },
   "devDependencies": {
