@@ -1,19 +1,25 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildModel } from "../src/model.ts";
-import { locate } from "../src/locate.ts";
+import type { Finding, Layout } from "../src/model.ts";
+import { locate, locatedOf } from "../src/locate.ts";
 import { example, EXAMPLE, edited, whole } from "./helpers.ts";
 
 const SEAT = "example/model/seats/backend-engineer.md";
 const lineOf = (files: Map<string, string>, file: string, text: string) =>
   files.get(file)!.split("\n").findIndex((l) => l.includes(text));
+// The findings of an edited instance, the one place a test takes one from the checks.
+const findingsOf = (files: Map<string, string>, layout: Layout = EXAMPLE) => buildModel(files, layout).findings;
+// A finding made by hand, for a message whose page is not in the example.
+const finding = (path: string, message: string, more: Partial<Finding> = {}): Finding =>
+  ({ path, check: "a check", rule: "R16", scope: "page", held: false, message, ...more });
 // Where a line reads exactly this, for the cases where an earlier line has it as a prefix.
 const lineIs = (files: Map<string, string>, file: string, text: string) =>
   files.get(file)!.split("\n").findIndex((l) => l === text);
 
 test("a scalar reference that does not resolve lands on its field's line", () => {
   const files = edited(example(), SEAT, (t) => t.replace("source: Local", "source: Nowhere"));
-  const [failure] = buildModel(files, EXAMPLE).failures;
+  const [failure] = findingsOf(files);
   const at = locate(failure, files);
   assert.equal(at.path, SEAT);
   assert.equal(at.line, lineOf(files, SEAT, "source: Nowhere"));
@@ -22,32 +28,72 @@ test("a scalar reference that does not resolve lands on its field's line", () =>
 
 test("an entry of a block sequence lands on the entry, not on the key above it", () => {
   const files = edited(example(), SEAT, (t) => t.replace("  - Java Programming", "  - Java Programming\n  - Cobol"));
-  const failure = buildModel(files, EXAMPLE).failures.find((f) => f.includes("Cobol"))!;
+  const failure = findingsOf(files).find((f) => f.message.includes("Cobol"))!;
   assert.equal(locate(failure, files).line, lineOf(files, SEAT, "- Cobol"));
 });
 
 test("an undeclared field lands on the field", () => {
   const files = edited(example(), SEAT, (t) => t.replace("source: Local", "source: Local\nbogus: 1"));
-  const failure = buildModel(files, EXAMPLE).failures.find((f) => f.includes("bogus"))!;
+  const failure = findingsOf(files).find((f) => f.message.includes("bogus"))!;
   assert.equal(locate(failure, files).line, lineOf(files, SEAT, "bogus: 1"));
 });
 
-test("a failure that names no file belongs to the instance", () => {
+const JAVA = "example/model/skills/java-programming.md";
+const AGAIN = "example/model/skills/java-programming-again.md";
+
+test("two pages that share a name land on the finding's page, with the other as related", () => {
   const files = example();
-  files.set("example/model/skills/java-programming-again.md", files.get("example/model/skills/java-programming.md")!);
-  const failure = buildModel(files, EXAMPLE).failures.find((f) => f.includes("share the canonical name"))!;
-  assert.deepEqual(locate(failure, files), { path: null, line: 0, message: failure });
+  files.set(AGAIN, files.get(JAVA)!);
+  const failure = findingsOf(files).find((f) => f.message.includes("share the canonical name"))!;
+  const at = locate(failure, files);
+  assert.deepEqual([at.path, ...at.related.map((r) => r.path)].sort(), [AGAIN, JAVA].sort());
+  // The message is the whole line, since it names both pages itself.
+  assert.equal(at.message, failure.message);
+  // Each page is opened where the name the message quotes stands.
+  assert.equal(at.line, lineIs(files, at.path!, "# Java Programming"));
+  assert.equal(at.related[0].line, lineIs(files, at.related[0].path, "# Java Programming"));
+});
+
+test("a related page that is no file of the map is left out, since nothing could open it", () => {
+  const at = locate(finding(SEAT, "names a page (R4)", { related: ["example/model/gone.md", JAVA] }), example());
+  assert.deepEqual(at.related.map((r) => r.path), [JAVA]);
+});
+
+test("a page is read from the finding and not from the words of the message", () => {
+  const at = locate(finding(SEAT, `${JAVA} is what this message opens with`), example());
+  assert.equal(at.path, SEAT);
 });
 
 test("a failure about a folder belongs to the instance", () => {
   const files = example();
   files.set("example/model/stray/note.md", "# Stray\n");
-  const failure = buildModel(files, EXAMPLE).failures.find((f) => f.includes("is not a folder of any type"))!;
-  assert.equal(locate(failure, files).path, null);
+  const failure = findingsOf(files).find((f) => f.message.includes("is not a folder of any type"))!;
+  assert.equal(failure.path, "example/model/stray");
+  const at = locate(failure, files);
+  assert.equal(at.path, null);
+  assert.ok(at.message.includes("example/model/stray"), at.message);
+});
+
+test("a missing page belongs to the instance, and the message still names it", () => {
+  const at = locate(finding("example/model/gone.md", "is not there"), example());
+  assert.deepEqual(at, { path: null, line: 0, message: "example/model/gone.md: is not there", related: [] });
+});
+
+test("what the parser threw on, with nothing found, is one failure of the instance", () => {
+  const thrown = "R6: the instance has no identity entity to be its root";
+  assert.deepEqual(locatedOf({ findings: [], thrown }, example()), [{ path: null, line: 0, message: thrown, related: [] }]);
+});
+
+test("every finding is located once, in the order the checks found them", () => {
+  const files = edited(example(), SEAT, (t) => t.replace("source: Local", "source: Nowhere\nbogus: 1"));
+  const model = buildModel(files, EXAMPLE);
+  const located = locatedOf(model, files);
+  assert.equal(located.length, model.failures.length);
+  assert.deepEqual(located.map((l) => l.message), model.findings.map((f) => f.message));
 });
 
 test("a path with nothing findable in the file falls back to its first line", () => {
-  const at = locate(`${SEAT}: no H1, so nothing derives a filename (R2)`, example());
+  const at = locate(finding(SEAT, "no H1, so nothing derives a filename (R2)"), example());
   assert.deepEqual([at.path, at.line], [SEAT, 0]);
 });
 
@@ -61,7 +107,7 @@ test("a body table row that fails lands on the row, not on the section heading i
       "| Domain-Driven Design | Competent |\n| Cobol Wizardry | Competent |",
     ),
   );
-  const failure = buildModel(files, EXAMPLE).failures.find((f) => f.includes("Cobol Wizardry"))!;
+  const failure = findingsOf(files).find((f) => f.message.includes("Cobol Wizardry"))!;
   const at = locate(failure, files);
   assert.equal(at.path, MIRA);
   assert.equal(at.line, lineOf(files, MIRA, "| Cobol Wizardry"));
@@ -79,14 +125,14 @@ test("the same value read earlier in the file does not fool the section anchor",
       "| Domain-Driven Design | Competent |\n| Cobol Wizardry | Competent |",
     );
   });
-  const failure = buildModel(files, EXAMPLE).failures.find((f) => f.includes("Cobol Wizardry"))!;
+  const failure = findingsOf(files).find((f) => f.message.includes("Cobol Wizardry"))!;
   const at = locate(failure, files);
   assert.equal(at.line, lineOf(files, MIRA, "| Cobol Wizardry"));
 });
 
 test("a grouped heading that fails lands on the heading, not on the section it groups", () => {
   const files = edited(example(), EXPERIENCE, (t) => t.replace("### Delivery", "### Nonsense"));
-  const failure = buildModel(files, EXAMPLE).failures.find((f) => f.includes("Nonsense"))!;
+  const failure = findingsOf(files).find((f) => f.message.includes("Nonsense"))!;
   const at = locate(failure, files);
   assert.equal(at.path, EXPERIENCE);
   assert.equal(at.line, lineOf(files, EXPERIENCE, "### Nonsense"));
@@ -94,7 +140,7 @@ test("a grouped heading that fails lands on the heading, not on the section it g
 
 test("a list entry that reads as the prefix of an earlier entry lands on itself", () => {
   const files = edited(example(), SEAT, (t) => t.replace("  - Java Programming", "  - Java Programming\n  - Java"));
-  const failure = buildModel(files, EXAMPLE).failures.find((f) => f.includes('"Java"'))!;
+  const failure = findingsOf(files).find((f) => f.message.includes('"Java"'))!;
   const at = locate(failure, files);
   assert.equal(at.path, SEAT);
   assert.equal(at.line, lineIs(files, SEAT, "  - Java"));
@@ -107,7 +153,7 @@ test("a table cell whose text also reads inside an earlier row lands on its own 
       "| Domain-Driven Design | Competent |\n| Ja | Expert |",
     ),
   );
-  const failure = buildModel(files, EXAMPLE).failures.find((f) => f.includes('"Ja"'))!;
+  const failure = findingsOf(files).find((f) => f.message.includes('"Ja"'))!;
   const at = locate(failure, files);
   assert.equal(at.path, MIRA);
   assert.equal(at.line, lineIs(files, MIRA, "| Ja | Expert |"));
@@ -117,7 +163,7 @@ test("a one-letter entry lands on itself, not on an earlier frontmatter value ho
   const files = edited(example(), MIRA, (t) => t.replace("  - Backend Engineer", "  - Backend Engineer\n  - G"));
   // Before core 0.56.0 the failure names no field, and the search has nothing to scope it; since,
   // it names `seats`, and the letter must still be found under it, not in an earlier value.
-  const failure = buildModel(files, EXAMPLE).failures.find((f) => /resolves to nothing|names no entity/.test(f))!;
+  const failure = findingsOf(files).find((f) => /resolves to nothing|names no entity/.test(f.message))!;
   const at = locate(failure, files);
   assert.equal(at.path, MIRA);
   assert.equal(at.line, lineIs(files, MIRA, "  - G"));
@@ -128,7 +174,7 @@ test("a path with a space in it maps to its file", () => {
   const files = example();
   const copy = "example/model/skills/Java Programming 2.md";
   files.set(copy, files.get("example/model/skills/java-programming.md")!);
-  const failure = buildModel(files, EXAMPLE).failures.find((f) => f.startsWith(copy))!;
+  const failure = findingsOf(files).find((f) => f.path === copy)!;
   const at = locate(failure, files);
   assert.equal(at.path, copy);
   assert.ok(!at.message.startsWith(copy));
@@ -140,7 +186,7 @@ test("a path with a space in it maps to its file", () => {
 // row that holds it and neither on the section, which is what the pane and the tint rely on.
 test("a qualifier cell that fails lands on its row in the Evidence table, for every check that reports it", () => {
   const files = edited(example(), MIRA, (t) => t.replace("| Splitting the billing domain |", "| A period that never was |"));
-  const failures = buildModel(files, EXAMPLE).failures.filter((f) => f.includes("A period that never was"));
+  const failures = findingsOf(files).filter((f) => f.message.includes("A period that never was"));
   assert.ok(failures.length >= 1);
   for (const failure of failures) {
     const at = locate(failure, files);
@@ -156,7 +202,7 @@ test("a failure that quotes two cells of one row lands on that row, not on the f
     "| Skill | What it shows | Experience |", "| --- | --- | --- |",
     "| Java | Built the first. | Alpha |", "| Java | Built the second. | Beta |", "| Talks | Spoke. | Beta |", ""].join("\n");
   const files = new Map([["model/profiles/ada/ada.md", page]]);
-  const failure = 'model/profiles/ada/ada.md: a row of "## Evidence" under "Java" names `Experience` "Beta", and model/profiles/ada/experiences/beta.md does not list "Java" in `skills`; the schema declares that it does (R16)';
+  const failure = finding("model/profiles/ada/ada.md", 'a row of "## Evidence" under "Java" names `Experience` "Beta", and model/profiles/ada/experiences/beta.md does not list "Java" in `skills`; the schema declares that it does (R16)');
   assert.equal(locate(failure, files).line, 11);
 });
 
@@ -164,7 +210,7 @@ test("a failure that quotes two cells of one row lands on that row, not on the f
 test("a failure about a question row lands on that row", () => {
   const WHO = "example/model/questions/who-split-billing-out-of-the-monolith.md";
   const files = edited(example(), WHO, (t) => t.replace("| Mira Halvorsen |", "| Mira Nobody |"));
-  const failures = buildModel(whole(files), EXAMPLE).failures;
+  const failures = buildModel(whole(files), EXAMPLE).findings;
   assert.equal(failures.length, 1);
   const at = locate(failures[0], files);
   assert.equal(at.path, WHO);

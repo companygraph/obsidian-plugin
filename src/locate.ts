@@ -1,11 +1,20 @@
-// A failure is a string. Until the checks return a structure, this reads it: the file from the
-// path the message opens with, the line from the value or the field the message quotes.
-import type { Files } from "./model.ts";
+// Where a failure is. The page it is about and the pages the check read beside it are the
+// finding's own; a finding names no line, so the line is still sought here, from the value or the
+// field its message quotes.
+import type { Files, Finding, Model } from "./model.ts";
+
+export interface Place {
+  path: string;
+  line: number; // zero-based; 0 when nothing in the message could be found in the file
+}
 
 export interface Located {
   path: string | null; // null: the failure is about the instance, not one file
-  line: number;        // zero-based; 0 when nothing in the message could be found in the file
+  line: number;        // as a Place's
   message: string;
+  // The other pages the check read to say so. They are where to look next and not where the fault
+  // is, so they are linked and never marked.
+  related: Place[];
 }
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -56,20 +65,28 @@ function seek(lines: string[], scope: number[], values: string[]): number {
 
 const upto = (from: number, to: number) => Array.from({ length: Math.max(0, to - from) }, (_, i) => from + i);
 
-export function locate(failure: string, files: Files): Located {
-  // The file a failure opens with, found as the longest path of the map the failure leads with.
-  // No pattern reads the path: Obsidian names a note "Untitled 1.md" by default, and a path with
-  // a space in it is exactly the file an R12 failure is about.
-  let lead: string | null = null;
-  for (const path of files.keys())
-    if ((failure.startsWith(path + ":") || failure.startsWith(path + " ")) && path.length > (lead?.length ?? 0))
-      lead = path;
-  if (!lead) return { path: null, line: 0, message: failure };
-  const message = failure.startsWith(lead + ": ") ? failure.slice(lead.length + 2) : failure;
-  // A failure that leads with an image is about the picture itself — its size, its format — and
-  // a picture has no line to land on: the click opens the file, which Obsidian shows.
-  const held = files.get(lead)!;
-  if (typeof held !== "string") return { path: lead, line: 0, message };
+export function locate(finding: Finding, files: Files): Located {
+  const { path, message } = finding;
+  const related = (finding.related ?? []).filter((p) => files.has(p)).map((p) => ({ path: p, line: lineIn(files.get(p)!, message) }));
+  const held = files.get(path);
+  // A folder, or a page that is missing, is nothing to open, so the failure is the instance's and
+  // its message has to name the path itself, as a bare one does already.
+  if (held === undefined) return { path: null, line: 0, message: finding.bare ? message : `${path}: ${message}`, related };
+  return { path, line: lineIn(held, message), message, related };
+}
+
+// Every failure of a model: the checks' findings, or else what the parser alone threw on, which
+// is about no page.
+export function locatedOf(model: Pick<Model, "findings" | "thrown">, files: Files): Located[] {
+  const located = model.findings.map((finding) => locate(finding, files));
+  return model.thrown === null ? located : [...located, { path: null, line: 0, message: model.thrown, related: [] }];
+}
+
+// The line of a file a message is about, best effort.
+function lineIn(held: string | Uint8Array, message: string): number {
+  // A failure of an image is about the picture itself — its size, its format — and a picture has
+  // no line to land on: the click opens the file, which Obsidian shows.
+  if (typeof held !== "string") return 0;
   const lines = held.split("\n");
   const fmEnd = lines[0] === "---" ? lines.indexOf("---", 1) : -1;
   const values = [...message.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
@@ -85,7 +102,7 @@ export function locate(failure: string, files: Files): Located {
     const scope = [at];
     for (let i = at + 1; i < fmEnd && /^\s+-\s/.test(lines[i]); i++) scope.push(i);
     const hit = seek(lines, scope, values);
-    return { path: lead, line: hit < 0 ? at : hit, message };
+    return hit < 0 ? at : hit;
   }
 
   // A quoted value that opens with "## " is a section anchor, not a location: a body table's
@@ -98,9 +115,9 @@ export function locate(failure: string, files: Files): Located {
     const at = lines.findIndex((l) => l.trim() === heading);
     if (at >= 0) {
       const hit = seek(lines, upto(at + 1, lines.length), values.filter((v) => v !== heading));
-      return { path: lead, line: hit < 0 ? at : hit, message };
+      return hit < 0 ? at : hit;
     }
   }
   const hit = seek(lines, upto(0, lines.length), values);
-  return { path: lead, line: hit < 0 ? 0 : hit, message };
+  return hit < 0 ? 0 : hit;
 }

@@ -16,7 +16,7 @@ import { markNames, nameLinks, namedPath, refreshNames } from "./namelinks.ts";
 import { attachPropertySuggests, watchPropertyInputs } from "./propertysuggest.ts";
 import type { Named } from "./scope.ts";
 import type { Layout } from "./model.ts";
-import { locate } from "./locate.ts";
+import { locatedOf } from "./locate.ts";
 import type { Located } from "./locate.ts";
 import { vocabularyOf } from "./vocabulary.ts";
 import type { TypeVocabulary } from "./vocabulary.ts";
@@ -712,7 +712,7 @@ export default class CompanyGraphPlugin extends Plugin {
         status: "checked",
         notice: [report, schemas].filter((n) => n !== null).join(" ") || null,
         pinDiffers: report !== null,
-        located: model.failures.map((failure) => locate(failure, files)),
+        located: locatedOf(model, files),
         skipped: model.skipped,
       });
     } catch (error) {

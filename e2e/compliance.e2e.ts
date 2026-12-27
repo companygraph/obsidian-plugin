@@ -1,7 +1,7 @@
 // The compliance pane, the status bar and the marks a failure puts on the screen: a clean
 // instance says so; a failure made in a cell and one made in the frontmatter are each listed,
 // tinted where they stand, and opened from the pane where they are, the cell its message names
-// and the Properties row of the field.
+// and the Properties row of the field; and a failure found from two pages links the other.
 import { after, afterEach, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -111,6 +111,44 @@ describe("the compliance pane and what a failure marks", { skip }, () => {
     }, [line - skills.first - 1]).catch(() => `landed in ${JSON.stringify(landed)}`);
     assert.match(cell, /^Nonesuch/);
     await session.restore([PROFILE]);
+    await waitForChecks(ui, "the checks to be clean again", "none");
+  });
+
+  test("a failure found from two pages is listed once, and links the other page at the field its message names, unmarked", async () => {
+    const { ui } = session;
+    // A row of the profile's Evidence names a skill and an experience, and the experience is made
+    // to stop listing the skill: one failure, about the profile, found from both pages.
+    const other = "model/profiles/robert-blust/experiences/2018-conperi-automated-claims.md";
+    const was = (await onDisk(ui, other))!;
+    assert.match(was, /^  - MLOps$/m);
+    await ui.evaluate(async (at: string, text: string) => app.vault.modify(app.vault.getAbstractFileByPath(at), text), [other, was.replace("  - MLOps\n", "")]);
+    try {
+      assert.equal((await waitForChecks(ui, "the checks to find the row the experience no longer backs", "some")).failures, 1);
+      await openNote(ui, PROFILE);
+      const listed = await ui.waitFor("the pane to link the experience from the failure", () => {
+        const items = document.querySelectorAll<HTMLElement>("li.companygraph-open");
+        const links = Array.from(document.querySelectorAll<HTMLElement>("li.companygraph-open .companygraph-related-page"));
+        return links.length ? { entries: items.length, links: links.map((l) => l.getAttribute("aria-label")), file: document.querySelector(".companygraph-file-name")?.textContent } : null;
+      });
+      assert.equal(listed.entries, 1);
+      assert.deepEqual(listed.links, [other]);
+      assert.match(listed.file!, /^robert-blust/);
+
+      // The press is the link's alone: the entry around it would have opened the profile.
+      await ui.click(".companygraph-related-page");
+      await ui.waitFor("the skills row of the experience to hold the focus", (at: string) => {
+        const key = document.activeElement?.closest?.(".metadata-property")?.getAttribute("data-property-key");
+        return app.workspace.getActiveFile()?.path === at && key === "skills" ? key : null;
+      }, [other]);
+      // The experience is where to look next and not where the fault is said to be.
+      const marks = await ui.evaluate(() => {
+        const view = app.workspace.getMostRecentLeaf(app.workspace.rootSplit).view;
+        return { lines: view.containerEl.querySelectorAll(".companygraph-mark").length as number, rows: app.plugins.plugins.companygraph.rowStyle.textContent as string };
+      });
+      assert.deepEqual(marks, { lines: 0, rows: "" });
+    } finally {
+      await ui.evaluate(async (at: string, text: string) => app.vault.modify(app.vault.getAbstractFileByPath(at), text), [other, was]);
+    }
     await waitForChecks(ui, "the checks to be clean again", "none");
   });
 

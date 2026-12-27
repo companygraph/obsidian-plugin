@@ -5,6 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { EXAMPLE, example, whole } from "./helpers.ts";
 import { buildModel, textOf } from "../src/model.ts";
+import type { Finding } from "../src/model.ts";
 import { locate } from "../src/locate.ts";
 import { pictureOf } from "../src/picture.ts";
 import { vocabularyOf } from "../src/vocabulary.ts";
@@ -29,13 +30,13 @@ test("textOf keeps every note and drops the pictures", () => {
 
 test("a failure that leads with a picture lands on the picture, at no line, and does not throw", () => {
   const files = whole(example());
-  const failure = `${PICTURE}: is 800×600; an image is square (R9)`;
-  assert.deepEqual(locate(failure, files), { path: PICTURE, line: 0, message: "is 800×600; an image is square (R9)" });
+  const failure: Finding = { path: PICTURE, check: "images", rule: "R9", scope: "page", held: false, message: "is 800×600; an image is square (R9)" };
+  assert.deepEqual(locate(failure, files), { path: PICTURE, line: 0, message: "is 800×600; an image is square (R9)", related: [] });
 });
 
 test("a failure about the field lands on the field's line in the note", () => {
   const files = whole(example());
-  const failure = `${AGENT}: \`image\` is "../x.png"; an image is a file in the page's own folder, named without a path (R9)`;
+  const failure: Finding = { path: AGENT, check: "images", rule: "R9", scope: "page", held: false, message: `\`image\` is "../x.png"; an image is a file in the page's own folder, named without a path (R9)` };
   const at = locate(failure, files);
   assert.equal(at.path, AGENT);
   assert.equal((files.get(AGENT) as string).split("\n")[at.line], "image: ai-agent.png");
